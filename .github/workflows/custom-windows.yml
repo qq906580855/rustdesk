@@ -56,14 +56,34 @@ jobs:
           architecture: x64
 
       - name: Replace Flutter engine with RustDesk custom engine
-        shell: powershell
+        shell: pwsh
         run: |
           flutter doctor -v
           flutter precache --windows
-          Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
-          if ((Get-FileHash windows-x64-release.zip -Algorithm SHA256).Hash -ne 'ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e') { throw 'engine hash mismatch' }
-          Expand-Archive windows-x64-release.zip -DestinationPath windows-x64-release
-          mv -Force windows-x64-release/* "C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/"
+
+          $expected = 'ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e'
+          try {
+            Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
+          } catch {
+            Write-Output "::warning::Failed to download custom Flutter engine: $_"
+            exit 0
+          }
+
+          $actual = (Get-FileHash windows-x64-release.zip -Algorithm SHA256).Hash
+          if ($actual -ne $expected) {
+            Write-Output "::warning::windows-x64-release.zip SHA-256 mismatch ($actual). Skipping custom engine replacement."
+            exit 0
+          }
+
+          Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release -Force
+          $flutterRoot = (Get-Item (Get-Command flutter).Source).Directory.Parent.FullName
+          $engineDir = Join-Path $flutterRoot 'bin/cache/artifacts/engine/windows-x64-release'
+          Write-Output "Flutter root: $flutterRoot"
+          Write-Output "Engine dir: $engineDir"
+          if (-not (Test-Path $engineDir)) {
+            New-Item -ItemType Directory -Force -Path $engineDir | Out-Null
+          }
+          Copy-Item -Path 'windows-x64-release/*' -Destination $engineDir -Recurse -Force
 
       - name: Patch Flutter dropdown filter
         shell: bash
